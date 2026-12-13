@@ -31,6 +31,8 @@ def call_llm(
     """
     
     # Extract model configuration if state is provided and agent_name is available
+    model_name = None
+    model_provider = None
     if state and agent_name:
         model_name, model_provider = get_agent_model_config(state, agent_name)
     
@@ -76,6 +78,8 @@ def call_llm(
                 return create_default_response(pydantic_model)
 
     # This should never be reached due to the retry logic above
+    if default_factory:
+        return default_factory()
     return create_default_response(pydantic_model)
 
 
@@ -102,15 +106,20 @@ def create_default_response(model_class: type[BaseModel]) -> BaseModel:
 
 
 def extract_json_from_response(content: str) -> dict | None:
-    """Extracts JSON from markdown-formatted response."""
+    """Extracts JSON from a markdown-formatted (```json) or plain-text response."""
     try:
-        json_start = content.find("```json")
+        text = content.strip()
+
+        json_start = text.find("```json")
         if json_start != -1:
-            json_text = content[json_start + 7 :]  # Skip past ```json
+            json_text = text[json_start + 7 :]  # Skip past ```json
             json_end = json_text.find("```")
             if json_end != -1:
                 json_text = json_text[:json_end].strip()
-                return json.loads(json_text)
+            return json.loads(json_text)
+
+        # Some providers (e.g. DeepSeek) return raw JSON without a code fence
+        return json.loads(text)
     except Exception as e:
         print(f"Error extracting JSON from response: {e}")
     return None
